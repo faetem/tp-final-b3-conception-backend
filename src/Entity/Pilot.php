@@ -5,10 +5,15 @@ namespace App\Entity;
 use App\Repository\PilotRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ORM\Entity(repositoryClass: PilotRepository::class)]
 class Pilot
 {
+    public const STATUS_TITULAIRE = 'titulaire';
+    public const STATUS_RESERVISTE = 'reserviste';
+    public const STATUS_SUSPENDU = 'suspendu';
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
@@ -34,26 +39,27 @@ class Pilot
     )]
     private ?string $lastName = null;
 
-    #[ORM\Column]
+    #[ORM\Column(options: ['default' => 12])]
     #[Assert\Range(
         min: 0,
         max: 12,
         notInRangeMessage: 'Les points de licence doivent etre entre {{ min }} et {{ max }}.',
     )]
-    private ?int $licensePoints = null;
+    private ?int $licensePoints = 12;
 
     #[ORM\Column(type: Types::DATE_MUTABLE)]
     #[Assert\NotNull(message: 'date de début obligatoire')]
     private ?\DateTime $startDate = null;
 
     #[ORM\Column(length: 20)]
+    #[Assert\NotBlank(message: 'statut obligatoire')]
     #[Assert\Choice(
-        choices: ['titulaire', 'reserviste'],
-        message: 'Le type doit être "titulaire" ou "reserviste".',
+        choices: [self::STATUS_TITULAIRE, self::STATUS_RESERVISTE, self::STATUS_SUSPENDU],
+        message: 'Le statut doit être "titulaire", "reserviste" ou "suspendu".',
     )]
     private ?string $status = null;
 
-    #[ORM\ManyToOne]
+    #[ORM\ManyToOne(inversedBy: 'pilots')]
     #[ORM\JoinColumn(nullable: false)]
     #[Assert\NotNull(message: 'A pilot must have a team')]
     private ?Team $team = null;

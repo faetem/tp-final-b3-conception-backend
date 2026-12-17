@@ -16,6 +16,39 @@ class PenaltyRegistryRepository extends ServiceEntityRepository
         parent::__construct($registry, PenaltyRegistry::class);
     }
 
+    /**
+     * Liste des infractions avec filtres optionnels.
+     * Le filtre écurie renvoie les infractions de l'écurie ET de ses pilotes.
+     *
+     * @return PenaltyRegistry[]
+     */
+    public function findByFilters(?int $teamId, ?int $pilotId, ?\DateTime $date): array
+    {
+        $qb = $this->createQueryBuilder('r')
+            ->addSelect('p', 't', 'pt')
+            ->leftJoin('r.pilot', 'p')
+            ->leftJoin('r.team', 't')
+            ->leftJoin('p.team', 'pt')
+            ->orderBy('r.date', 'DESC');
+
+        if ($teamId !== null) {
+            $qb->andWhere('t.id = :teamId OR pt.id = :teamId')
+                ->setParameter('teamId', $teamId);
+        }
+
+        if ($pilotId !== null) {
+            $qb->andWhere('p.id = :pilotId')
+                ->setParameter('pilotId', $pilotId);
+        }
+
+        if ($date !== null) {
+            $qb->andWhere('r.date = :date')
+                ->setParameter('date', $date->format('Y-m-d'));
+        }
+
+        return $qb->getQuery()->getResult();
+    }
+
 //    /**
 //     * @return PenaltyRegistry[] Returns an array of PenaltyRegistry objects
 //     */

@@ -2,31 +2,32 @@
 
 namespace App\Controller;
 
-use App\Entity\Team;
 use App\Entity\PenaltyRegistry;
 use App\Entity\Pilot;
+use App\Entity\Team;
 use App\Repository\PenaltyRegistryRepository;
 use App\Service\PenaltyRegistryService;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
-use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 class PenaltyController
 {
-    #[Route('penalty/add', name: 'infraction_add', methods: ['POST'])]
-    public function addInfraction(
+    #[Route('/penalty/add', name: 'penalty_add', methods: ['POST'])]
+    public function addPenalty(
         EntityManagerInterface $entityManager,
         ValidatorInterface $validator,
-        InfractionService $infractionService,
+        PenaltyRegistryService $penaltyService,
         Security $security,
         Request $request,
         LoggerInterface $logger
     ): JsonResponse {
         try {
+            // seul un ADMIN peut distribuer des infractions
             if (!$security->isGranted('ROLE_ADMIN')) {
                 return new JsonResponse(['error' => 'Access denied : ROLE_ADMIN required'], 403);
             }
@@ -37,65 +38,71 @@ class PenaltyController
                 return new JsonResponse(['error' => 'Invalid JSON body'], 400);
             }
 
-            $aUnPilote  = isset($body['piloteId']);
-            $aUneEcurie = isset($body['ecurieId']);
+            $hasPilot = isset($body['pilot_id']);
+            $hasTeam = isset($body['team_id']);
 
-            if ($aUnPilote === $aUneEcurie) {
-                return new JsonResponse(['error' => 'Send piloteId OR ecurieId (only one of them)'], 400);
+            if ($hasPilot === $hasTeam) {
+                return new JsonResponse(['error' => 'Send pilot_id OR team_id (only one of them)'], 400);
             }
 
-            if (($aUnPilote && !is_int($body['piloteId'])) || ($aUneEcurie && !is_int($body['ecurieId']))) {
-                return new JsonResponse(['error' => 'piloteId / ecurieId must be an integer'], 400);
+            if (($hasPilot && !is_int($body['pilot_id'])) || ($hasTeam && !is_int($body['team_id']))) {
+                return new JsonResponse(['error' => 'pilot_id / team_id must be an integer'], 400);
             }
 
-            if (!isset($body['penalitePoints']) && !isset($body['amendeEuros'])) {
-                return new JsonResponse(['error' => 'Send penalitePoints and/or amendeEuros'], 400);
+            if (!isset($body['penalty_points']) && !isset($body['fine_amount'])) {
+                return new JsonResponse(['error' => 'Send penalty_points and/or fine_amount'], 400);
             }
 
-            if (isset($body['penalitePoints']) && !is_int($body['penalitePoints'])) {
-                return new JsonResponse(['error' => 'penalitePoints must be an integer'], 400);
+            if (isset($body['penalty_points']) && !is_int($body['penalty_points'])) {
+                return new JsonResponse(['error' => 'penalty_points must be an integer'], 400);
             }
 
-            if (isset($body['amendeEuros']) && !is_int($body['amendeEuros']) && !is_float($body['amendeEuros'])) {
-                return new JsonResponse(['error' => 'amendeEuros must be a number'], 400);
+            if (isset($body['fine_amount']) && !is_int($body['fine_amount']) && !is_float($body['fine_amount'])) {
+                return new JsonResponse(['error' => 'fine_amount must be a number'], 400);
+            }
+
+            foreach (['race_name', 'description'] as $field) {
+                if (isset($body[$field]) && !is_string($body[$field])) {
+                    return new JsonResponse(['error' => $field . ' must be a string'], 400);
+                }
             }
 
             $date = new \DateTime('today');
 
-            if (isset($body['dateInfraction'])) {
-                $date = $this->creerDate($body['dateInfraction']);
+            if (isset($body['date'])) {
+                $date = $this->createDate($body['date']);
 
                 if (!$date) {
-                    return new JsonResponse(['error' => 'dateInfraction must use the format YYYY-MM-DD'], 400);
+                    return new JsonResponse(['error' => 'date must use the format YYYY-MM-DD'], 400);
                 }
             }
 
-            $infraction = new Infraction();
-            $infraction->setNomCourse($body['nomCourse'] ?? null);
-            $infraction->setDescription($body['description'] ?? null);
-            $infraction->setDateInfraction($date);
-            $infraction->setPenalitePoints($body['penalitePoints'] ?? null);
-            $infraction->setAmendeEuros($body['amendeEuros'] ?? null);
+            $penalty = new PenaltyRegistry();
+            $penalty->setRaceName($body['race_name'] ?? null);
+            $penalty->setDescription($body['description'] ?? null);
+            $penalty->setDate($date);
+            $penalty->setPenaltyPoints($body['penalty_points'] ?? null);
+            $penalty->setFineAmount(isset($body['fine_amount']) ? (float) $body['fine_amount'] : null);
 
-            if ($aUnPilote) {
-                $pilote = $entityManager->getRepository(Pilote::class)->find($body['piloteId']);
+            if ($hasPilot) {
+                $pilot = $entityManager->getRepository(Pilot::class)->find($body['pilot_id']);
 
-                if (!$pilote) {
-                    return new JsonResponse(['error' => 'No pilote found for id ' . $body['piloteId']], 404);
+                if (!$pilot) {
+                    return new JsonResponse(['error' => 'No pilot found for id ' . $body['pilot_id']], 404);
                 }
 
-                $infraction->setPilote($pilote);
+                $penalty->setPilot($pilot);
             } else {
-                $ecurie = $entityManager->getRepository(Ecurie::class)->find($body['ecurieId']);
+                $team = $entityManager->getRepository(Team::class)->find($body['team_id']);
 
-                if (!$ecurie) {
-                    return new JsonResponse(['error' => 'No ecurie found for id ' . $body['ecurieId']], 404);
+                if (!$team) {
+                    return new JsonResponse(['error' => 'No team found for id ' . $body['team_id']], 404);
                 }
 
-                $infraction->setEcurie($ecurie);
+                $penalty->setTeam($team);
             }
 
-            $errors = $validator->validate($infraction);
+            $errors = $validator->validate($penalty);
 
             if (count($errors) > 0) {
                 $messages = [];
@@ -103,108 +110,120 @@ class PenaltyController
                     $messages[] = $error->getMessage();
                 }
 
-                return new JsonResponse(['errors' => $messages], 400);
+                return new JsonResponse(['errors' => $messages], 422);
             }
 
-            $infractionService->appliquerInfraction($infraction);
+            // impossible de dépasser 12 points d'infraction pour un pilote
+            if ($hasPilot && $penalty->getPenaltyPoints() !== null
+                && !$penaltyService->canApply($penalty->getPilot(), $penalty->getPenaltyPoints())) {
+                return new JsonResponse([
+                    'error' => 'A pilot cannot exceed 12 penalty points (remaining license points: '
+                        . $penalty->getPilot()->getLicensePoints() . ')',
+                ], 409);
+            }
 
-            $entityManager->persist($infraction);
+            // PenaltyRegistryService::applyPenalty est déclenché automatiquement au persist
+            $entityManager->persist($penalty);
             $entityManager->flush();
 
-            $logger->info('Infraction ' . $infraction->getId() . ' created by ' . $security->getUser()->getUserIdentifier());
+            $logger->info('Penalty ' . $penalty->getId() . ' created by ' . $security->getUser()->getUserIdentifier());
 
-            return new JsonResponse($this->infractionToArray($infraction), 201);
-        } catch (\Throwable $exception) {
+            return new JsonResponse($this->penaltyToArray($penalty), 201);
+        } catch (\Exception $exception) {
             $logger->error($exception->getMessage());
 
             return new JsonResponse(['error' => 'Something went wrong'], 500);
         }
     }
 
-    #[Route('/api/infraction', name: 'infraction_list', methods: ['GET'])]
-    public function listInfractions(
-        InfractionRepository $infractionRepository,
+    #[Route('/penalty', name: 'penalty_list', methods: ['GET'])]
+    public function listPenalties(
+        PenaltyRegistryRepository $penaltyRepository,
         Request $request,
         LoggerInterface $logger
     ): JsonResponse {
         try {
-            $ecurieId = $request->query->get('ecurie');
-            $piloteId = $request->query->get('pilote');
-            $date     = $request->query->get('date');
+            $teamId = $request->query->get('team');
+            $pilotId = $request->query->get('pilot');
+            $date = $request->query->get('date');
 
-            if ($ecurieId !== null && !ctype_digit($ecurieId)) {
-                return new JsonResponse(['error' => 'ecurie must be an integer'], 400);
+            if ($teamId !== null && !ctype_digit($teamId)) {
+                return new JsonResponse(['error' => 'team must be an integer'], 400);
             }
 
-            if ($piloteId !== null && !ctype_digit($piloteId)) {
-                return new JsonResponse(['error' => 'pilote must be an integer'], 400);
+            if ($pilotId !== null && !ctype_digit($pilotId)) {
+                return new JsonResponse(['error' => 'pilot must be an integer'], 400);
             }
 
-            if ($date !== null && !$this->creerDate($date)) {
-                return new JsonResponse(['error' => 'date must use the format YYYY-MM-DD'], 400);
+            $dateFilter = null;
+            if ($date !== null) {
+                $dateFilter = $this->createDate($date);
+                if (!$dateFilter) {
+                    return new JsonResponse(['error' => 'date must use the format YYYY-MM-DD'], 400);
+                }
             }
 
-            $infractions = $infractionRepository->findAvecFiltres(
-                $ecurieId !== null ? (int) $ecurieId : null,
-                $piloteId !== null ? (int) $piloteId : null,
-                $date
+            $penalties = $penaltyRepository->findByFilters(
+                $teamId !== null ? (int) $teamId : null,
+                $pilotId !== null ? (int) $pilotId : null,
+                $dateFilter
             );
 
             $res = [];
-            foreach ($infractions as $infraction) {
-                $res[] = $this->infractionToArray($infraction);
+            foreach ($penalties as $penalty) {
+                $res[] = $this->penaltyToArray($penalty);
             }
 
             return new JsonResponse($res, 200);
-        } catch (\Throwable $exception) {
+        } catch (\Exception $exception) {
             $logger->error($exception->getMessage());
 
             return new JsonResponse(['error' => 'Something went wrong'], 500);
         }
     }
 
-    private function infractionToArray(Infraction $infraction): array
+    private function penaltyToArray(PenaltyRegistry $penalty): array
     {
-        $pilote = null;
-        if ($infraction->getPilote()) {
-            $pilote = [
-                'id'            => $infraction->getPilote()->getId(),
-                'prenom'        => $infraction->getPilote()->getPrenom(),
-                'nom'           => $infraction->getPilote()->getNom(),
-                'pointsLicence' => $infraction->getPilote()->getPointsLicence(),
-                'statut'        => $infraction->getPilote()->getStatut(),
+        $pilot = null;
+        if ($penalty->getPilot()) {
+            $pilot = [
+                'id' => $penalty->getPilot()->getId(),
+                'firstname' => $penalty->getPilot()->getFirstName(),
+                'lastname' => $penalty->getPilot()->getLastName(),
+                'license_points' => $penalty->getPilot()->getLicensePoints(),
+                'status' => $penalty->getPilot()->getStatus(),
             ];
         }
 
-        $ecurie = null;
-        if ($infraction->getEcurie()) {
-            $ecurie = [
-                'id'  => $infraction->getEcurie()->getId(),
-                'nom' => $infraction->getEcurie()->getNom(),
+        $team = null;
+        if ($penalty->getTeam()) {
+            $team = [
+                'id' => $penalty->getTeam()->getId(),
+                'name' => $penalty->getTeam()->getName(),
             ];
         }
 
         return [
-            'id'             => $infraction->getId(),
-            'nomCourse'      => $infraction->getNomCourse(),
-            'description'    => $infraction->getDescription(),
-            'dateInfraction' => $infraction->getDateInfraction()->format('Y-m-d'),
-            'penalitePoints' => $infraction->getPenalitePoints(),
-            'amendeEuros'    => $infraction->getAmendeEuros(),
-            'pilote'         => $pilote,
-            'ecurie'         => $ecurie,
+            'id' => $penalty->getId(),
+            'race_name' => $penalty->getRaceName(),
+            'description' => $penalty->getDescription(),
+            'date' => $penalty->getDate()->format('Y-m-d'),
+            'penalty_points' => $penalty->getPenaltyPoints(),
+            'fine_amount' => $penalty->getFineAmount(),
+            'pilot' => $pilot,
+            'team' => $team,
         ];
     }
 
-    private function creerDate(mixed $valeur): ?\DateTime
+    private function createDate(mixed $val): ?\DateTime
     {
-        if (!is_string($valeur)) {
+        if (!is_string($val)) {
             return null;
         }
 
-        $date = \DateTime::createFromFormat('!Y-m-d', $valeur);
+        $date = \DateTime::createFromFormat('!Y-m-d', $val);
 
-        if (!$date || $date->format('Y-m-d') !== $valeur) {
+        if (!$date || $date->format('Y-m-d') !== $val) {
             return null;
         }
 

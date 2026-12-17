@@ -5,7 +5,7 @@ namespace App\Controller;
 use App\Entity\Team;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Attribute\Route;
 
 class TeamController
@@ -17,7 +17,7 @@ class TeamController
     public function getAllTeams(
         EntityManagerInterface $entityManager,
         LoggerInterface $logger
-    ): Response {
+    ): JsonResponse {
         try {
             $teams = $entityManager->getRepository(Team::class)->findAll();
 
@@ -41,14 +41,11 @@ class TeamController
                 ];
             }
 
-            return new Response(
-                json_encode($res), 
-                200
-            );
+            return new JsonResponse($res, 200);
         } catch (\Exception $exception) {
             $logger->error($exception->getMessage());
 
-            return new Response('Something went wrong', 500);
+            return new JsonResponse(['error' => 'Something went wrong'], 500);
         }
     }
 }
