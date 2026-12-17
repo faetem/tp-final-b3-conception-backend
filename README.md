@@ -11,15 +11,19 @@ API REST (JSON) sécurisée par JWT pour gérer les pénalités (points) et amen
 
 - PHP >= 8.2 (extensions `pdo_mysql`, `openssl`)
 - MySQL 8 (ou MariaDB compatible)
-- Composer (un `composer.phar` est fourni dans le dépôt)
+- Composer
 
 ## Installation
 
 ```bash
-# 1. Dépendances
-php composer.phar install
+# 1. Configuration : copier le fichier d'exemple puis renseigner APP_SECRET,
+#    JWT_PASSPHRASE et DATABASE_URL
+cp .env.example .env
 
-# 2. Base de données : adapter DATABASE_URL si besoin dans un fichier .env.local
+# Dépendances
+composer install
+
+# 2. Base de données : adapter DATABASE_URL si besoin dans .env
 #    (par défaut : mysql://root:@127.0.0.1:3306/tp-final-b3)
 php bin/console doctrine:database:create --if-not-exists
 php bin/console doctrine:migrations:migrate -n
